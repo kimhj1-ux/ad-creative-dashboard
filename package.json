@@ -1,0 +1,16 @@
+{
+  "name": "ad-creative-dashboard",
+  "version": "1.0.0",
+  "description": "광고 크리에이티브 성과 분석 대시보드",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

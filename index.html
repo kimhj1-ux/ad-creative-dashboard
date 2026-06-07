@@ -1,0 +1,971 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>광고 크리에이티브 성과 분석 대시보드</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;600;700&display=swap');
+    * { font-family: 'Noto Sans KR', sans-serif; }
+    .gradient-bg { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); }
+    .card-shadow { box-shadow: 0 4px 20px rgba(0,0,0,0.08); }
+    .upload-zone { border: 2px dashed #c4b5fd; transition: all 0.3s; }
+    .upload-zone:hover, .upload-zone.drag-over { border-color: #7c3aed; background: #f5f3ff; }
+    .insight-box { background: linear-gradient(135deg, #f8f4ff 0%, #fef3c7 100%); border-left: 4px solid #7c3aed; }
+    .rank-badge-top { background: linear-gradient(135deg, #10b981, #059669); }
+    .rank-badge-bot { background: linear-gradient(135deg, #ef4444, #dc2626); }
+    .spinner { animation: spin 1s linear infinite; }
+    @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    .tab-active { border-bottom: 3px solid #7c3aed; color: #7c3aed; font-weight: 600; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #f1f5f9; }
+    ::-webkit-scrollbar-thumb { background: #c4b5fd; border-radius: 3px; }
+    .fade-in { animation: fadeIn 0.5s ease-in; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    .thumb { width: 44px; height: 44px; object-fit: cover; border-radius: 8px; border: 1px solid #e5e7eb; background: #f3f4f6; flex-shrink: 0; }
+    .thumb-placeholder { width: 44px; height: 44px; border-radius: 8px; background: #f3f4f6; display: flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0; }
+    .rank-thumb { width: 40px; height: 40px; object-fit: cover; border-radius: 8px; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,0.12); flex-shrink: 0; }
+    /* 차트 커스텀 툴팁 */
+    #chartTooltip { pointer-events: none; position: fixed; z-index: 9999; background: #fff; border-radius: 14px; box-shadow: 0 8px 32px rgba(0,0,0,0.18); padding: 12px; min-width: 180px; max-width: 240px; transition: opacity 0.15s; }
+    #chartTooltip img { width: 100%; max-height: 130px; object-fit: cover; border-radius: 8px; margin-bottom: 8px; display: block; }
+    #chartTooltip .tt-name { font-size: 12px; font-weight: 600; color: #374151; margin-bottom: 4px; word-break: break-all; }
+    #chartTooltip .tt-row { font-size: 11px; color: #6b7280; display: flex; justify-content: space-between; gap: 8px; }
+    #chartTooltip .tt-val { font-weight: 600; color: #111827; }
+    .img-matched { background: #f0fdf4; border-color: #86efac !important; }
+  </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+
+<!-- 헤더 -->
+<header class="gradient-bg text-white shadow-lg sticky top-0 z-50">
+  <div class="max-w-7xl mx-auto px-4 py-4 flex items-center justify-between">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 bg-white/20 rounded-xl flex items-center justify-center text-xl">📊</div>
+      <div>
+        <h1 class="text-lg font-bold leading-tight">크리에이티브 성과 분석</h1>
+        <p class="text-purple-200 text-xs">Ad Creative Performance Dashboard</p>
+      </div>
+    </div>
+    <div class="flex items-center gap-3">
+      <span id="dataStatus" class="text-purple-200 text-sm hidden">
+        <span id="dataCount" class="font-bold text-white"></span>개 소재 로드됨
+      </span>
+      <button onclick="exportReport()" id="exportBtn" class="hidden bg-white/20 hover:bg-white/30 text-white text-sm px-4 py-2 rounded-lg transition font-medium">
+        📥 리포트 내보내기
+      </button>
+    </div>
+  </div>
+</header>
+
+<div class="max-w-7xl mx-auto px-4 py-6">
+
+  <!-- API 키 설정 -->
+  <div id="apiSection" class="mb-5 bg-white rounded-2xl card-shadow p-5 fade-in">
+    <div class="flex items-center gap-2 mb-3">
+      <span class="text-lg">🔑</span>
+      <h2 class="font-semibold text-gray-800">Claude AI API 설정</h2>
+      <span class="text-xs bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full">인사이트 자동 생성용</span>
+      <span id="apiSavedBadge" class="hidden text-xs bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full">✓ 저장됨</span>
+    </div>
+    <div class="flex gap-3 items-center">
+      <div class="relative flex-1">
+        <input
+          id="apiKeyInput"
+          type="password"
+          placeholder="Anthropic API Key (sk-ant-...)"
+          class="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-purple-400 focus:border-transparent pr-10"
+          oninput="onApiKeyInput(this.value)"
+        />
+        <span id="apiSaveSpinner" class="hidden absolute right-3 top-1/2 -translate-y-1/2 text-gray-300 text-xs">●</span>
+      </div>
+      <button onclick="clearApiKey()" id="apiClearBtn" class="hidden text-gray-400 hover:text-red-500 text-sm px-3 py-2.5 rounded-xl border border-gray-200 hover:border-red-200 transition">
+        삭제
+      </button>
+    </div>
+    <p class="text-xs text-gray-400 mt-2">입력하면 자동 저장됩니다. 브라우저 내에만 보관되며 외부로 전송되지 않습니다. <a href="https://console.anthropic.com" target="_blank" class="text-purple-500 underline">키 발급하기</a></p>
+  </div>
+
+  <!-- 업로드 영역 -->
+  <div id="uploadSection" class="mb-6 fade-in">
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <!-- 엑셀 업로드 -->
+      <div
+        id="dropZone"
+        class="upload-zone rounded-2xl p-8 text-center cursor-pointer bg-white card-shadow"
+        onclick="document.getElementById('fileInput').click()"
+        ondragover="handleDragOver(event)"
+        ondragleave="handleDragLeave(event)"
+        ondrop="handleDrop(event)"
+      >
+        <div class="text-4xl mb-3">📊</div>
+        <h3 class="text-base font-semibold text-gray-700 mb-1">엑셀 파일 업로드</h3>
+        <p class="text-xs text-gray-400 mb-4">드래그 앤 드롭 또는 클릭 (.xlsx, .xls)</p>
+        <div class="flex flex-wrap gap-1.5 justify-center text-xs text-gray-400">
+          <span class="bg-gray-100 px-2 py-0.5 rounded-full">Creative</span>
+          <span class="bg-gray-100 px-2 py-0.5 rounded-full">CTR</span>
+          <span class="bg-gray-100 px-2 py-0.5 rounded-full">ROAS</span>
+          <span class="bg-gray-100 px-2 py-0.5 rounded-full">Purchases</span>
+          <span class="bg-gray-100 px-2 py-0.5 rounded-full">Total cost</span>
+          <span class="bg-gray-100 px-2 py-0.5 rounded-full">Total product sales</span>
+        </div>
+      </div>
+      <!-- 이미지 폴더 업로드 -->
+      <div
+        id="imgDropZone"
+        class="upload-zone rounded-2xl p-8 text-center cursor-pointer bg-white card-shadow border-dashed border-2 border-gray-200"
+        onclick="document.getElementById('folderInput').click()"
+        ondragover="handleImgDragOver(event)"
+        ondragleave="handleImgDragLeave(event)"
+        ondrop="handleImgDrop(event)"
+      >
+        <div class="text-4xl mb-3">🖼️</div>
+        <h3 class="text-base font-semibold text-gray-700 mb-1">이미지 폴더 선택 <span class="text-gray-400 font-normal text-sm">(선택)</span></h3>
+        <p class="text-xs text-gray-400 mb-3">소재명과 파일명이 같으면 자동 매칭</p>
+        <p class="text-xs text-gray-300">jpg · png · gif · webp</p>
+        <div id="imgMatchStatus" class="hidden mt-3 text-xs font-medium text-emerald-600 bg-emerald-50 rounded-lg px-3 py-1.5"></div>
+      </div>
+    </div>
+    <input id="fileInput" type="file" accept=".xlsx,.xls" class="hidden" onchange="handleFileUpload(event)" />
+    <input id="folderInput" type="file" accept="image/*" multiple class="hidden" onchange="handleFolderUpload(event)" webkitdirectory />
+  </div>
+
+  <!-- 데이터 로드 후 이미지 폴더 추가 선택 버튼 -->
+  <div id="imgAddBar" class="hidden mb-4 fade-in">
+    <button onclick="document.getElementById('folderInput2').click()" class="w-full flex items-center justify-center gap-2 border-2 border-dashed border-purple-200 hover:border-purple-400 bg-white hover:bg-purple-50 text-purple-600 text-sm rounded-xl py-3 transition">
+      <span>🖼️</span> 이미지 폴더 추가/교체
+      <span id="imgAddCount" class="text-xs text-purple-400"></span>
+    </button>
+    <input id="folderInput2" type="file" accept="image/*" multiple class="hidden" onchange="handleFolderUpload(event)" webkitdirectory />
+  </div>
+
+  <!-- 차트 커스텀 툴팁 -->
+  <div id="chartTooltip" style="opacity:0;display:none;"></div>
+
+  <!-- 대시보드 (데이터 로드 후 표시) -->
+  <div id="dashboard" class="hidden">
+
+    <!-- 요약 KPI 카드 -->
+    <div id="kpiCards" class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6 fade-in"></div>
+
+    <!-- 탭 -->
+    <div class="bg-white rounded-2xl card-shadow mb-6 fade-in">
+      <div class="flex border-b border-gray-100 overflow-x-auto">
+        <button onclick="switchTab('charts')" id="tab-charts" class="tab-btn px-6 py-4 text-sm whitespace-nowrap tab-active">📈 성과 차트</button>
+        <button onclick="switchTab('ranking')" id="tab-ranking" class="tab-btn px-6 py-4 text-sm whitespace-nowrap text-gray-500 hover:text-gray-700">🏆 소재 순위</button>
+        <button onclick="switchTab('table')" id="tab-table" class="tab-btn px-6 py-4 text-sm whitespace-nowrap text-gray-500 hover:text-gray-700">📋 전체 데이터</button>
+        <button onclick="switchTab('insights')" id="tab-insights" class="tab-btn px-6 py-4 text-sm whitespace-nowrap text-gray-500 hover:text-gray-700">🤖 AI 인사이트</button>
+      </div>
+
+      <!-- 성과 차트 탭 -->
+      <div id="tab-content-charts" class="p-6">
+        <div class="flex gap-3 mb-5 flex-wrap">
+          <span class="text-sm font-medium text-gray-600 self-center">지표 선택:</span>
+          <button onclick="setMetric('ROAS')" id="metric-ROAS" class="metric-btn bg-purple-600 text-white text-xs px-4 py-1.5 rounded-full transition">ROAS</button>
+          <button onclick="setMetric('Purchases')" id="metric-Purchases" class="metric-btn bg-gray-100 text-gray-600 text-xs px-4 py-1.5 rounded-full transition hover:bg-gray-200">구매수</button>
+          <button onclick="setMetric('CTR')" id="metric-CTR" class="metric-btn bg-gray-100 text-gray-600 text-xs px-4 py-1.5 rounded-full transition hover:bg-gray-200">CTR</button>
+          <button onclick="setMetric('Cost')" id="metric-Cost" class="metric-btn bg-gray-100 text-gray-600 text-xs px-4 py-1.5 rounded-full transition hover:bg-gray-200">비용</button>
+          <button onclick="setMetric('Sales')" id="metric-Sales" class="metric-btn bg-gray-100 text-gray-600 text-xs px-4 py-1.5 rounded-full transition hover:bg-gray-200">매출</button>
+          <button onclick="setMetric('Impressions')" id="metric-Impressions" class="metric-btn bg-gray-100 text-gray-600 text-xs px-4 py-1.5 rounded-full transition hover:bg-gray-200">노출수</button>
+        </div>
+        <div class="h-80">
+          <canvas id="mainChart"></canvas>
+        </div>
+        <div class="mt-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <h4 class="text-sm font-semibold text-gray-600 mb-3">CTR vs ROAS 산점도</h4>
+            <div class="h-56">
+              <canvas id="scatterChart"></canvas>
+            </div>
+          </div>
+          <div>
+            <h4 class="text-sm font-semibold text-gray-600 mb-3">비용 대비 매출 비중</h4>
+            <div class="h-56">
+              <canvas id="pieChart"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 순위 탭 -->
+      <div id="tab-content-ranking" class="p-6 hidden">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div>
+            <h3 class="font-semibold text-gray-800 mb-4 flex items-center gap-2">
+              <span class="rank-badge-top text-white text-xs px-3 py-1 rounded-full">TOP 5</span>
+              상위 소재 (ROAS 기준)
+            </h3>
+            <div id="topCreatives" class="space-y-3"></div>
+          </div>
+          <div>
+            <h3 class="font-semibold text-gray-800 mb-4 flex items-center gap-2">
+              <span class="rank-badge-bot text-white text-xs px-3 py-1 rounded-full">BOT 5</span>
+              하위 소재 (ROAS 기준)
+            </h3>
+            <div id="botCreatives" class="space-y-3"></div>
+          </div>
+        </div>
+        <div class="mt-6">
+          <h3 class="font-semibold text-gray-800 mb-4">📊 ROAS 순위 전체 보기</h3>
+          <div id="rankingBar" class="h-72">
+            <canvas id="rankChart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- 전체 데이터 탭 -->
+      <div id="tab-content-table" class="p-6 hidden overflow-x-auto">
+        <div class="flex justify-between items-center mb-4">
+          <input id="tableSearch" type="text" placeholder="소재명 검색..." oninput="filterTable()" class="border border-gray-200 rounded-xl px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-400 w-64" />
+          <div class="flex gap-2 text-xs text-gray-400">
+            <span>컬럼 클릭으로 정렬</span>
+          </div>
+        </div>
+        <table class="w-full text-sm">
+          <thead>
+            <tr class="bg-gray-50 text-left">
+              <th class="px-4 py-3 font-semibold text-gray-600 rounded-l-xl w-12"></th>
+              <th class="px-4 py-3 font-semibold text-gray-600 cursor-pointer hover:bg-gray-100" onclick="sortTable('Creative')">소재명 ↕</th>
+              <th class="px-4 py-3 font-semibold text-gray-600 cursor-pointer hover:bg-gray-100 text-right" onclick="sortTable('ROAS')">ROAS ↕</th>
+              <th class="px-4 py-3 font-semibold text-gray-600 cursor-pointer hover:bg-gray-100 text-right" onclick="sortTable('CTR')">CTR ↕</th>
+              <th class="px-4 py-3 font-semibold text-gray-600 cursor-pointer hover:bg-gray-100 text-right" onclick="sortTable('Purchases')">구매수 ↕</th>
+              <th class="px-4 py-3 font-semibold text-gray-600 cursor-pointer hover:bg-gray-100 text-right" onclick="sortTable('Cost')">비용 ↕</th>
+              <th class="px-4 py-3 font-semibold text-gray-600 cursor-pointer hover:bg-gray-100 text-right" onclick="sortTable('Sales')">매출 ↕</th>
+              <th class="px-4 py-3 font-semibold text-gray-600 cursor-pointer hover:bg-gray-100 text-right" onclick="sortTable('Impressions')">노출수 ↕</th>
+              <th class="px-4 py-3 font-semibold text-gray-600 text-right rounded-r-xl">DPV / ATC</th>
+            </tr>
+          </thead>
+          <tbody id="dataTable" class="divide-y divide-gray-50"></tbody>
+        </table>
+      </div>
+
+      <!-- AI 인사이트 탭 -->
+      <div id="tab-content-insights" class="p-6 hidden">
+        <div class="flex items-center justify-between mb-5">
+          <div>
+            <h3 class="font-semibold text-gray-800">🤖 Claude AI 인사이트</h3>
+            <p class="text-sm text-gray-400 mt-0.5">소재별 성과 데이터를 분석하여 실행 가능한 인사이트를 생성합니다</p>
+          </div>
+          <button onclick="generateInsights()" id="insightBtn" class="bg-purple-600 hover:bg-purple-700 text-white px-5 py-2.5 rounded-xl text-sm font-medium transition flex items-center gap-2">
+            <span>✨</span> 인사이트 생성
+          </button>
+        </div>
+        <div id="insightLoading" class="hidden text-center py-12">
+          <div class="inline-block w-8 h-8 border-4 border-purple-600 border-t-transparent rounded-full spinner mb-3"></div>
+          <p class="text-gray-500 text-sm">Claude AI가 데이터를 분석 중입니다...</p>
+        </div>
+        <div id="insightContent" class="space-y-4"></div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- 공유 링크 모달 -->
+<div id="shareModal" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center">
+  <div class="bg-white rounded-2xl p-6 max-w-md w-full mx-4 shadow-2xl">
+    <h3 class="font-bold text-lg mb-3">📤 리포트 공유</h3>
+    <p class="text-sm text-gray-500 mb-4">아래 링크를 복사하여 팀원과 공유하세요. 현재 분석 데이터가 URL에 포함됩니다.</p>
+    <div class="flex gap-2">
+      <input id="shareUrl" type="text" readonly class="flex-1 border border-gray-200 rounded-xl px-4 py-2.5 text-sm bg-gray-50" />
+      <button onclick="copyShareUrl()" class="bg-purple-600 text-white px-4 py-2.5 rounded-xl text-sm font-medium">복사</button>
+    </div>
+    <button onclick="document.getElementById('shareModal').classList.add('hidden')" class="mt-4 w-full text-gray-500 text-sm hover:text-gray-700">닫기</button>
+  </div>
+</div>
+
+<script>
+// ─── 상태 ────────────────────────────────────────────────
+let rawData = [];
+let filteredData = [];
+let currentMetric = 'ROAS';
+let sortKey = 'ROAS';
+let sortAsc = false;
+let mainChartInstance = null;
+let scatterChartInstance = null;
+let pieChartInstance = null;
+let rankChartInstance = null;
+let apiKey = localStorage.getItem('claudeApiKey') || '';
+let imageMap = {}; // normalizedName → objectURL
+
+// 페이지 로드 시 저장된 키 자동 복원
+(function initApiKey() {
+  if (!apiKey) return;
+  const input = document.getElementById('apiKeyInput');
+  input.value = maskKey(apiKey);
+  input.placeholder = '';
+  document.getElementById('apiSavedBadge').classList.remove('hidden');
+  document.getElementById('apiClearBtn').classList.remove('hidden');
+})();
+
+// ─── 컬럼 매핑 ───────────────────────────────────────────
+const COL = {
+  Creative: ['creative', '소재', '소재명', 'ad name', 'ad creative'],
+  CTR: ['ctr', 'click through rate'],
+  ROAS: ['roas', 'return on ad spend'],
+  Sales: ['total product sales', '매출', 'sales', 'revenue'],
+  Purchases: ['purchases', '구매', '구매수', 'conversions'],
+  DPV: ['dpv', 'detail page view'],
+  Cost: ['total cost', 'cost', '비용', 'spend'],
+  ATC: ['atc', 'add to cart'],
+  Impressions: ['impressions', '노출', '노출수'],
+};
+
+function mapCol(headers, key) {
+  const aliases = COL[key];
+  for (const h of headers) {
+    if (aliases.some(a => h.toLowerCase().trim().includes(a))) return h;
+  }
+  return null;
+}
+
+// ─── 파일 처리 ───────────────────────────────────────────
+function handleDragOver(e) { e.preventDefault(); document.getElementById('dropZone').classList.add('drag-over'); }
+function handleDragLeave(e) { document.getElementById('dropZone').classList.remove('drag-over'); }
+function handleDrop(e) {
+  e.preventDefault();
+  document.getElementById('dropZone').classList.remove('drag-over');
+  // 드롭된 항목에서 엑셀과 이미지를 분리
+  const files = Array.from(e.dataTransfer.files);
+  const excel = files.find(f => /\.(xlsx|xls)$/i.test(f.name));
+  const imgs = files.filter(f => /\.(jpe?g|png|gif|webp|avif|svg)$/i.test(f.name));
+  if (excel) processFile(excel);
+  if (imgs.length) processImages(imgs);
+}
+function handleFileUpload(e) { processFile(e.target.files[0]); }
+
+// ─── 이미지 폴더 처리 ────────────────────────────────────
+function handleImgDragOver(e) { e.preventDefault(); document.getElementById('imgDropZone').classList.add('drag-over'); }
+function handleImgDragLeave(e) { document.getElementById('imgDropZone').classList.remove('drag-over'); }
+function handleImgDrop(e) {
+  e.preventDefault();
+  document.getElementById('imgDropZone').classList.remove('drag-over');
+  const imgs = Array.from(e.dataTransfer.files).filter(f => /\.(jpe?g|png|gif|webp|avif|svg)$/i.test(f.name));
+  if (imgs.length) processImages(imgs);
+}
+function handleFolderUpload(e) {
+  const imgs = Array.from(e.target.files).filter(f => /\.(jpe?g|png|gif|webp|avif|svg)$/i.test(f.name));
+  if (imgs.length) processImages(imgs);
+  e.target.value = '';
+}
+
+function normName(str) {
+  // 확장자 제거 + 소문자 + 공백·특수문자 정규화
+  return str.replace(/\.[^.]+$/, '').toLowerCase().replace(/[\s_\-]+/g, '_').trim();
+}
+
+function processImages(files) {
+  // 기존 URL 해제
+  Object.values(imageMap).forEach(url => URL.revokeObjectURL(url));
+  imageMap = {};
+  files.forEach(f => {
+    imageMap[normName(f.name)] = URL.createObjectURL(f);
+  });
+
+  const total = files.length;
+  const matched = rawData.length
+    ? rawData.filter(r => imageMap[normName(r.Creative)]).length
+    : 0;
+
+  const status = document.getElementById('imgMatchStatus');
+  status.classList.remove('hidden');
+  status.textContent = `✓ ${total}개 이미지 로드 · ${matched > 0 ? matched + '개 소재 매칭됨' : '(데이터 로드 후 매칭됩니다)'}`;
+
+  const addCount = document.getElementById('imgAddCount');
+  if (addCount) addCount.textContent = `(${total}개 로드됨)`;
+
+  if (rawData.length) {
+    renderTable();
+    renderRanking();
+    renderMainChart();
+    renderScatterChart();
+  }
+}
+
+function getImg(creativeName) {
+  return imageMap[normName(creativeName)] || null;
+}
+
+function processFile(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    try {
+      const wb = XLSX.read(e.target.result, { type: 'array' });
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const json = XLSX.utils.sheet_to_json(ws, { defval: '' });
+      if (!json.length) { alert('데이터가 없습니다.'); return; }
+      parseData(json);
+    } catch (err) {
+      alert('파일 읽기 오류: ' + err.message);
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function parseData(json) {
+  const headers = Object.keys(json[0]);
+  const cols = {};
+  for (const key of Object.keys(COL)) {
+    cols[key] = mapCol(headers, key);
+  }
+
+  rawData = json.map(row => ({
+    Creative: String(row[cols.Creative] || '').trim() || '(이름없음)',
+    CTR: parseFloat(row[cols.CTR]) || 0,
+    ROAS: parseFloat(row[cols.ROAS]) || 0,
+    Sales: parseFloat(row[cols.Sales]) || 0,
+    Purchases: parseFloat(row[cols.Purchases]) || 0,
+    DPV: parseFloat(row[cols.DPV]) || 0,
+    Cost: parseFloat(row[cols.Cost]) || 0,
+    ATC: parseFloat(row[cols.ATC]) || 0,
+    Impressions: parseFloat(row[cols.Impressions]) || 0,
+  })).filter(r => r.Creative !== '(이름없음)' || r.ROAS > 0 || r.Cost > 0);
+
+  if (!rawData.length) { alert('유효한 데이터가 없습니다. 컬럼명을 확인해주세요.'); return; }
+
+  filteredData = [...rawData];
+  initDashboard();
+}
+
+// ─── 대시보드 초기화 ──────────────────────────────────────
+function initDashboard() {
+  document.getElementById('uploadSection').classList.add('hidden');
+  document.getElementById('imgAddBar').classList.remove('hidden');
+  document.getElementById('dashboard').classList.remove('hidden');
+  document.getElementById('dataStatus').classList.remove('hidden');
+  document.getElementById('dataCount').textContent = rawData.length;
+  document.getElementById('exportBtn').classList.remove('hidden');
+
+  // 이미지가 이미 로드된 경우 매칭 수 갱신
+  if (Object.keys(imageMap).length) {
+    const matched = rawData.filter(r => getImg(r.Creative)).length;
+    const addCount = document.getElementById('imgAddCount');
+    if (addCount) addCount.textContent = `(${Object.keys(imageMap).length}개 로드, ${matched}개 매칭)`;
+  }
+
+  renderKPI();
+  renderMainChart();
+  renderScatterChart();
+  renderPieChart();
+  renderRanking();
+  renderTable();
+  document.getElementById('insightContent').innerHTML = '';
+}
+
+// ─── KPI 카드 ─────────────────────────────────────────────
+function renderKPI() {
+  const totalCost = rawData.reduce((s, r) => s + r.Cost, 0);
+  const totalSales = rawData.reduce((s, r) => s + r.Sales, 0);
+  const totalPurchases = rawData.reduce((s, r) => s + r.Purchases, 0);
+  const avgROAS = totalCost > 0 ? totalSales / totalCost : 0;
+  const avgCTR = rawData.reduce((s, r) => s + r.CTR, 0) / rawData.length;
+
+  const kpis = [
+    { label: '평균 ROAS', value: avgROAS.toFixed(2) + 'x', icon: '📈', color: 'from-purple-500 to-purple-700', sub: `총 ${rawData.length}개 소재` },
+    { label: '총 구매수', value: totalPurchases.toLocaleString(), icon: '🛒', color: 'from-blue-500 to-blue-700', sub: `소재당 평균 ${(totalPurchases/rawData.length).toFixed(0)}건` },
+    { label: '평균 CTR', value: (avgCTR * 100).toFixed(2) + '%', icon: '👆', color: 'from-emerald-500 to-emerald-700', sub: `전체 ${rawData.length}개 소재` },
+    { label: '총 광고비', value: '₩' + Math.round(totalCost).toLocaleString(), icon: '💰', color: 'from-orange-500 to-orange-700', sub: `총 매출 ₩${Math.round(totalSales).toLocaleString()}` },
+  ];
+
+  document.getElementById('kpiCards').innerHTML = kpis.map(k => `
+    <div class="bg-gradient-to-br ${k.color} text-white rounded-2xl p-5 card-shadow fade-in">
+      <div class="flex justify-between items-start mb-3">
+        <span class="text-2xl">${k.icon}</span>
+        <span class="text-xs opacity-70 bg-white/20 px-2 py-0.5 rounded-full">${k.label}</span>
+      </div>
+      <div class="text-2xl font-bold">${k.value}</div>
+      <div class="text-xs opacity-70 mt-1">${k.sub}</div>
+    </div>
+  `).join('');
+}
+
+// ─── 메인 차트 ───────────────────────────────────────────
+const metricConfig = {
+  ROAS: { key: 'ROAS', label: 'ROAS', color: '#7c3aed', fmt: v => v.toFixed(2) + 'x' },
+  Purchases: { key: 'Purchases', label: '구매수', color: '#2563eb', fmt: v => v.toLocaleString() },
+  CTR: { key: 'CTR', label: 'CTR (%)', color: '#059669', fmt: v => (v*100).toFixed(2) + '%' },
+  Cost: { key: 'Cost', label: '비용 (₩)', color: '#d97706', fmt: v => '₩'+Math.round(v).toLocaleString() },
+  Sales: { key: 'Sales', label: '매출 (₩)', color: '#dc2626', fmt: v => '₩'+Math.round(v).toLocaleString() },
+  Impressions: { key: 'Impressions', label: '노출수', color: '#7c3aed', fmt: v => v.toLocaleString() },
+};
+
+function setMetric(m) {
+  currentMetric = m;
+  document.querySelectorAll('.metric-btn').forEach(b => {
+    b.classList.remove('bg-purple-600', 'text-white');
+    b.classList.add('bg-gray-100', 'text-gray-600');
+  });
+  const btn = document.getElementById('metric-' + m);
+  btn.classList.add('bg-purple-600', 'text-white');
+  btn.classList.remove('bg-gray-100', 'text-gray-600');
+  renderMainChart();
+}
+
+// ─── 차트 이미지 툴팁 ────────────────────────────────────
+const imgTooltipPlugin = {
+  id: 'imgTooltip',
+  afterEvent(chart, args) {
+    if (!Object.keys(imageMap).length) return;
+    const e = args.event;
+    const tt = document.getElementById('chartTooltip');
+    if (e.type === 'mousemove') {
+      const pts = chart.getElementsAtEventForMode(e.native, 'nearest', { intersect: true }, false);
+      if (!pts.length) { tt.style.opacity = '0'; setTimeout(() => { if (tt.style.opacity === '0') tt.style.display = 'none'; }, 150); return; }
+      const idx = pts[0].index;
+      // 차트 종류에 따라 소재명 찾기
+      let creative = '';
+      if (chart.config.type === 'bar') {
+        const sorted = [...rawData].sort((a, b) => b[currentMetric] - a[currentMetric]).slice(0, 15);
+        creative = sorted[idx]?.Creative || '';
+      } else if (chart.config.type === 'scatter') {
+        creative = chart.data.datasets[0].data[idx]?.label || '';
+      }
+      const imgUrl = getImg(creative);
+      const r = rawData.find(d => d.Creative === creative);
+      if (!r) return;
+
+      const cfg = metricConfig[currentMetric];
+      const metricVal = currentMetric === 'CTR' ? (r.CTR*100).toFixed(2)+'%' : cfg.fmt(r[currentMetric]);
+
+      tt.innerHTML = `
+        ${imgUrl ? `<img src="${imgUrl}" alt="">` : ''}
+        <div class="tt-name">${creative}</div>
+        <div class="tt-row"><span>ROAS</span><span class="tt-val">${r.ROAS.toFixed(2)}x</span></div>
+        <div class="tt-row"><span>CTR</span><span class="tt-val">${(r.CTR*100).toFixed(2)}%</span></div>
+        <div class="tt-row"><span>구매</span><span class="tt-val">${r.Purchases.toLocaleString()}건</span></div>
+        <div class="tt-row"><span>비용</span><span class="tt-val">₩${Math.round(r.Cost).toLocaleString()}</span></div>
+      `;
+      // 화면 경계 처리
+      const margin = 12;
+      let left = e.native.clientX + 16;
+      let top = e.native.clientY - 20;
+      tt.style.display = 'block';
+      tt.style.opacity = '0';
+      requestAnimationFrame(() => {
+        const tw = tt.offsetWidth, th = tt.offsetHeight;
+        if (left + tw + margin > window.innerWidth) left = e.native.clientX - tw - 16;
+        if (top + th + margin > window.innerHeight) top = window.innerHeight - th - margin;
+        tt.style.left = left + 'px';
+        tt.style.top = top + 'px';
+        tt.style.opacity = '1';
+      });
+    } else if (e.type === 'mouseout') {
+      tt.style.opacity = '0';
+      setTimeout(() => { if (tt.style.opacity === '0') tt.style.display = 'none'; }, 150);
+    }
+  }
+};
+
+function renderMainChart() {
+  const sorted = [...rawData].sort((a, b) => b[currentMetric] - a[currentMetric]).slice(0, 15);
+  const cfg = metricConfig[currentMetric];
+  const labels = sorted.map(r => truncate(r.Creative, 14));
+  const values = sorted.map(r => currentMetric === 'CTR' ? r.CTR * 100 : r[currentMetric]);
+  // 이미지 매칭된 바는 테두리 강조
+  const hasImg = sorted.map(r => !!getImg(r.Creative));
+
+  if (mainChartInstance) mainChartInstance.destroy();
+  mainChartInstance = new Chart(document.getElementById('mainChart'), {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [{
+        label: cfg.label,
+        data: values,
+        backgroundColor: values.map((_, i) => i < 3 ? cfg.color : cfg.color + '99'),
+        borderColor: hasImg.map((h, i) => h ? '#10b981' : 'transparent'),
+        borderWidth: hasImg.map(h => h ? 2 : 0),
+        borderRadius: 6,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: { enabled: !Object.keys(imageMap).length,
+          callbacks: { label: ctx => cfg.fmt(currentMetric === 'CTR' ? ctx.parsed.y/100 : ctx.parsed.y) } }
+      },
+      scales: {
+        x: { grid: { display: false }, ticks: { font: { size: 11 }, maxRotation: 40 } },
+        y: { grid: { color: '#f1f5f9' }, ticks: { font: { size: 11 } } }
+      }
+    },
+    plugins: [imgTooltipPlugin]
+  });
+}
+
+// ─── 산점도 ──────────────────────────────────────────────
+function renderScatterChart() {
+  const data = rawData.map(r => ({ x: r.CTR * 100, y: r.ROAS, label: r.Creative }));
+  const hasImg = rawData.map(r => !!getImg(r.Creative));
+
+  if (scatterChartInstance) scatterChartInstance.destroy();
+  scatterChartInstance = new Chart(document.getElementById('scatterChart'), {
+    type: 'scatter',
+    data: {
+      datasets: [{
+        label: '소재',
+        data,
+        backgroundColor: hasImg.map(h => h ? '#10b98188' : '#7c3aed88'),
+        borderColor: hasImg.map(h => h ? '#10b981' : '#7c3aed'),
+        pointRadius: hasImg.map(h => h ? 8 : 6),
+        pointHoverRadius: 10,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: { enabled: !Object.keys(imageMap).length, callbacks: {
+          label: ctx => `${ctx.raw.label}: CTR ${ctx.parsed.x.toFixed(2)}% / ROAS ${ctx.parsed.y.toFixed(2)}x`
+        }}
+      },
+      scales: {
+        x: { title: { display: true, text: 'CTR (%)' }, grid: { color: '#f1f5f9' } },
+        y: { title: { display: true, text: 'ROAS' }, grid: { color: '#f1f5f9' } }
+      }
+    },
+    plugins: [imgTooltipPlugin]
+  });
+}
+
+// ─── 파이 차트 ───────────────────────────────────────────
+function renderPieChart() {
+  const top5 = [...rawData].sort((a,b) => b.Cost - a.Cost).slice(0, 5);
+  const others = rawData.slice(5).reduce((s, r) => s + r.Cost, 0);
+  const labels = top5.map(r => truncate(r.Creative, 10));
+  const values = top5.map(r => r.Cost);
+  if (others > 0) { labels.push('기타'); values.push(others); }
+
+  const COLORS = ['#7c3aed','#2563eb','#059669','#d97706','#dc2626','#6b7280'];
+  if (pieChartInstance) pieChartInstance.destroy();
+  pieChartInstance = new Chart(document.getElementById('pieChart'), {
+    type: 'doughnut',
+    data: { labels, datasets: [{ data: values, backgroundColor: COLORS, borderWidth: 2, borderColor: '#fff' }] },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { position: 'right', labels: { font: { size: 11 }, boxWidth: 12 } },
+        tooltip: { callbacks: { label: ctx => `${ctx.label}: ₩${Math.round(ctx.parsed).toLocaleString()}` } }
+      }
+    }
+  });
+}
+
+// ─── 순위 ────────────────────────────────────────────────
+function renderRanking() {
+  const sorted = [...rawData].sort((a, b) => b.ROAS - a.ROAS);
+  const top5 = sorted.slice(0, 5);
+  const bot5 = sorted.slice(-5).reverse();
+  const maxROAS = sorted[0]?.ROAS || 1;
+
+  document.getElementById('topCreatives').innerHTML = top5.map((r, i) => {
+    const img = getImg(r.Creative);
+    return `
+    <div class="flex items-center gap-3 bg-emerald-50 rounded-xl p-3 ${img ? 'img-matched' : ''}">
+      ${img
+        ? `<img src="${img}" class="rank-thumb border-emerald-200" onclick="openImgPreview('${img}')" style="cursor:zoom-in" alt="">`
+        : `<span class="w-8 h-8 bg-emerald-500 text-white rounded-full flex items-center justify-center text-xs font-bold shrink-0">${i+1}</span>`}
+      <div class="flex-1 min-w-0">
+        <div class="flex items-center gap-1.5">
+          ${img ? `<span class="w-5 h-5 bg-emerald-500 text-white rounded-full flex items-center justify-center text-xs font-bold shrink-0">${i+1}</span>` : ''}
+          <div class="font-medium text-sm text-gray-800 truncate">${r.Creative}</div>
+        </div>
+        <div class="w-full bg-emerald-100 rounded-full h-1.5 mt-1">
+          <div class="bg-emerald-500 h-1.5 rounded-full" style="width:${(r.ROAS/maxROAS*100).toFixed(0)}%"></div>
+        </div>
+      </div>
+      <span class="text-emerald-700 font-bold text-sm shrink-0">${r.ROAS.toFixed(2)}x</span>
+    </div>`}).join('');
+
+  document.getElementById('botCreatives').innerHTML = bot5.map((r, i) => {
+    const img = getImg(r.Creative);
+    return `
+    <div class="flex items-center gap-3 bg-red-50 rounded-xl p-3 ${img ? 'img-matched border border-red-200' : ''}">
+      ${img
+        ? `<img src="${img}" class="rank-thumb border-red-200" onclick="openImgPreview('${img}')" style="cursor:zoom-in" alt="">`
+        : `<span class="w-8 h-8 bg-red-500 text-white rounded-full flex items-center justify-center text-xs font-bold shrink-0">${i+1}</span>`}
+      <div class="flex-1 min-w-0">
+        <div class="flex items-center gap-1.5">
+          ${img ? `<span class="w-5 h-5 bg-red-500 text-white rounded-full flex items-center justify-center text-xs font-bold shrink-0">${i+1}</span>` : ''}
+          <div class="font-medium text-sm text-gray-800 truncate">${r.Creative}</div>
+        </div>
+        <div class="w-full bg-red-100 rounded-full h-1.5 mt-1">
+          <div class="bg-red-500 h-1.5 rounded-full" style="width:${(r.ROAS/maxROAS*100).toFixed(0)}%"></div>
+        </div>
+      </div>
+      <span class="text-red-700 font-bold text-sm shrink-0">${r.ROAS.toFixed(2)}x</span>
+    </div>`}).join('');
+
+  renderRankChart(sorted);
+}
+
+function renderRankChart(sorted) {
+  const top10 = sorted.slice(0, 10);
+  const colors = top10.map((_, i) => i < 3 ? '#059669' : i >= 7 ? '#ef4444' : '#7c3aed');
+  if (rankChartInstance) rankChartInstance.destroy();
+  rankChartInstance = new Chart(document.getElementById('rankChart'), {
+    type: 'bar',
+    data: {
+      labels: top10.map(r => truncate(r.Creative, 12)),
+      datasets: [{ label: 'ROAS', data: top10.map(r => r.ROAS), backgroundColor: colors, borderRadius: 6 }]
+    },
+    options: {
+      indexAxis: 'y', responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false },
+        tooltip: { callbacks: { label: ctx => `ROAS: ${ctx.parsed.x.toFixed(2)}x` } } },
+      scales: {
+        x: { grid: { color: '#f1f5f9' } },
+        y: { grid: { display: false }, ticks: { font: { size: 11 } } }
+      }
+    }
+  });
+}
+
+// ─── 테이블 ──────────────────────────────────────────────
+function renderTable() {
+  const search = (document.getElementById('tableSearch')?.value || '').toLowerCase();
+  const sorted = [...rawData]
+    .filter(r => r.Creative.toLowerCase().includes(search))
+    .sort((a, b) => sortAsc ? a[sortKey] - b[sortKey] : b[sortKey] - a[sortKey]);
+  if (sortKey === 'Creative') sorted.sort((a,b) => sortAsc ? a.Creative.localeCompare(b.Creative) : b.Creative.localeCompare(a.Creative));
+
+  const maxROAS = Math.max(...rawData.map(r => r.ROAS)) || 1;
+  document.getElementById('dataTable').innerHTML = sorted.map((r, i) => {
+    const roasColor = r.ROAS >= maxROAS * 0.7 ? 'text-emerald-600 font-bold' : r.ROAS <= maxROAS * 0.3 ? 'text-red-500' : 'text-gray-700';
+    const imgUrl = getImg(r.Creative);
+    const thumbHtml = imgUrl
+      ? `<img class="thumb" src="${imgUrl}" alt="" loading="lazy" onclick="openImgPreview('${imgUrl}')" style="cursor:zoom-in">`
+      : `<div class="thumb-placeholder" title="이미지 없음">🖼</div>`;
+    return `
+    <tr class="hover:bg-gray-50 transition ${i % 2 === 0 ? '' : 'bg-gray-50/50'}">
+      <td class="px-3 py-2">${thumbHtml}</td>
+      <td class="px-4 py-3 text-gray-800 font-medium max-w-xs">
+        <div class="truncate" title="${r.Creative}">${r.Creative}</div>
+        ${imgUrl ? '<span class="text-xs text-emerald-500">● 이미지 매칭</span>' : ''}
+      </td>
+      <td class="px-4 py-3 text-right ${roasColor}">${r.ROAS.toFixed(2)}x</td>
+      <td class="px-4 py-3 text-right text-gray-600">${(r.CTR*100).toFixed(2)}%</td>
+      <td class="px-4 py-3 text-right text-gray-600">${r.Purchases.toLocaleString()}</td>
+      <td class="px-4 py-3 text-right text-gray-600">₩${Math.round(r.Cost).toLocaleString()}</td>
+      <td class="px-4 py-3 text-right text-gray-600">₩${Math.round(r.Sales).toLocaleString()}</td>
+      <td class="px-4 py-3 text-right text-gray-600">${r.Impressions.toLocaleString()}</td>
+      <td class="px-4 py-3 text-right text-gray-500 text-xs">${r.DPV.toLocaleString()} / ${r.ATC.toLocaleString()}</td>
+    </tr>`;
+  }).join('');
+}
+
+// 이미지 전체화면 미리보기
+function openImgPreview(url) {
+  let ov = document.getElementById('imgPreviewOverlay');
+  if (!ov) {
+    ov = document.createElement('div');
+    ov.id = 'imgPreviewOverlay';
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.8);z-index:99999;display:flex;align-items:center;justify-content:center;cursor:zoom-out;';
+    ov.onclick = () => ov.remove();
+    document.body.appendChild(ov);
+  }
+  ov.innerHTML = `<img src="${url}" style="max-width:90vw;max-height:90vh;border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,0.5);">`;
+  document.body.appendChild(ov);
+}
+
+function filterTable() { renderTable(); }
+
+function sortTable(key) {
+  if (sortKey === key) sortAsc = !sortAsc;
+  else { sortKey = key; sortAsc = false; }
+  renderTable();
+}
+
+// ─── AI 인사이트 ──────────────────────────────────────────
+async function generateInsights() {
+  if (!apiKey) { alert('API 키를 먼저 입력해주세요.'); return; }
+  document.getElementById('insightLoading').classList.remove('hidden');
+  document.getElementById('insightContent').innerHTML = '';
+  document.getElementById('insightBtn').disabled = true;
+
+  const sorted = [...rawData].sort((a, b) => b.ROAS - a.ROAS);
+  const top3 = sorted.slice(0, 3);
+  const bot3 = sorted.slice(-3);
+  const avgROAS = rawData.reduce((s,r) => s+r.ROAS, 0) / rawData.length;
+  const avgCTR = rawData.reduce((s,r) => s+r.CTR, 0) / rawData.length;
+
+  const prompt = `당신은 디지털 광고 성과 분석 전문가입니다. 아래는 광고 크리에이티브 성과 데이터입니다.
+
+전체 소재 수: ${rawData.length}개
+평균 ROAS: ${avgROAS.toFixed(2)}x
+평균 CTR: ${(avgCTR*100).toFixed(2)}%
+
+상위 3개 소재 (ROAS 기준):
+${top3.map(r => `- ${r.Creative}: ROAS ${r.ROAS.toFixed(2)}x, CTR ${(r.CTR*100).toFixed(2)}%, 구매 ${r.Purchases}건, 비용 ₩${Math.round(r.Cost).toLocaleString()}`).join('\n')}
+
+하위 3개 소재 (ROAS 기준):
+${bot3.map(r => `- ${r.Creative}: ROAS ${r.ROAS.toFixed(2)}x, CTR ${(r.CTR*100).toFixed(2)}%, 구매 ${r.Purchases}건, 비용 ₩${Math.round(r.Cost).toLocaleString()}`).join('\n')}
+
+다음 항목에 대해 한국어로 분석해주세요 (JSON 배열로만 응답):
+[
+  { "title": "핵심 성과 요약", "icon": "📊", "content": "..." },
+  { "title": "상위 소재 성공 요인", "icon": "🏆", "content": "..." },
+  { "title": "하위 소재 개선 방안", "icon": "⚠️", "content": "..." },
+  { "title": "예산 최적화 전략", "icon": "💡", "content": "..." },
+  { "title": "A/B 테스트 제안", "icon": "🧪", "content": "..." }
+]`;
+
+  try {
+    const res = await fetch('/api/proxy', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Api-Key': apiKey,
+      },
+      body: JSON.stringify({
+        model: 'claude-opus-4-5',
+        max_tokens: 2000,
+        messages: [{ role: 'user', content: prompt }]
+      })
+    });
+
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.error?.message || res.statusText);
+    }
+
+    const json = await res.json();
+    let text = json.content[0].text.trim();
+    const match = text.match(/\[[\s\S]*\]/);
+    if (match) text = match[0];
+    const insights = JSON.parse(text);
+    renderInsights(insights);
+  } catch (e) {
+    document.getElementById('insightContent').innerHTML = `
+      <div class="bg-red-50 border border-red-200 rounded-xl p-4 text-red-700 text-sm">
+        <strong>오류:</strong> ${e.message}<br/>
+        <span class="text-xs mt-1 block opacity-70">API 키를 확인하거나 잠시 후 다시 시도해주세요.</span>
+      </div>`;
+  } finally {
+    document.getElementById('insightLoading').classList.add('hidden');
+    document.getElementById('insightBtn').disabled = false;
+  }
+}
+
+function renderInsights(insights) {
+  document.getElementById('insightContent').innerHTML = insights.map(ins => `
+    <div class="insight-box rounded-xl p-5 fade-in">
+      <h4 class="font-semibold text-gray-800 mb-2 flex items-center gap-2">
+        <span>${ins.icon}</span> ${ins.title}
+      </h4>
+      <p class="text-sm text-gray-700 leading-relaxed">${ins.content}</p>
+    </div>
+  `).join('');
+}
+
+// ─── 탭 전환 ─────────────────────────────────────────────
+function switchTab(name) {
+  ['charts','ranking','table','insights'].forEach(t => {
+    document.getElementById('tab-content-' + t).classList.add('hidden');
+    const btn = document.getElementById('tab-' + t);
+    btn.classList.remove('tab-active');
+    btn.classList.add('text-gray-500');
+  });
+  document.getElementById('tab-content-' + name).classList.remove('hidden');
+  const activeBtn = document.getElementById('tab-' + name);
+  activeBtn.classList.add('tab-active');
+  activeBtn.classList.remove('text-gray-500');
+
+  if (name === 'ranking') {
+    setTimeout(() => renderRanking(), 50);
+  }
+}
+
+// ─── 유틸 ────────────────────────────────────────────────
+function truncate(str, n) { return str.length > n ? str.slice(0, n) + '…' : str; }
+
+function maskKey(key) {
+  if (!key) return '';
+  return key.slice(0, 8) + '•'.repeat(Math.min(24, key.length - 8)) + key.slice(-4);
+}
+
+let _apiDebounce = null;
+function onApiKeyInput(val) {
+  val = val.trim();
+  // 마스킹된 값이면 무시
+  if (!val || val.includes('•')) return;
+  clearTimeout(_apiDebounce);
+  document.getElementById('apiSavedBadge').classList.add('hidden');
+  _apiDebounce = setTimeout(() => {
+    if (!val || val.includes('•')) return;
+    apiKey = val;
+    localStorage.setItem('claudeApiKey', apiKey);
+    const input = document.getElementById('apiKeyInput');
+    input.value = maskKey(apiKey);
+    document.getElementById('apiSavedBadge').classList.remove('hidden');
+    document.getElementById('apiClearBtn').classList.remove('hidden');
+  }, 800);
+}
+
+function clearApiKey() {
+  apiKey = '';
+  localStorage.removeItem('claudeApiKey');
+  const input = document.getElementById('apiKeyInput');
+  input.value = '';
+  input.placeholder = 'Anthropic API Key (sk-ant-...)';
+  document.getElementById('apiSavedBadge').classList.add('hidden');
+  document.getElementById('apiClearBtn').classList.add('hidden');
+}
+
+function exportReport() {
+  if (!rawData.length) return;
+  const ws = XLSX.utils.json_to_sheet(rawData.map(r => ({
+    '소재명': r.Creative,
+    'ROAS': r.ROAS,
+    'CTR': r.CTR,
+    '구매수': r.Purchases,
+    '비용': r.Cost,
+    '매출': r.Sales,
+    '노출수': r.Impressions,
+    'DPV': r.DPV,
+    'ATC': r.ATC,
+  })));
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, '성과분석');
+  XLSX.writeFile(wb, `크리에이티브_성과분석_${new Date().toISOString().slice(0,10)}.xlsx`);
+}
+
+// ─── 샘플 데이터 로드 버튼 ───────────────────────────────
+document.addEventListener('DOMContentLoaded', () => {
+  const uploadSection = document.getElementById('uploadSection');
+  const sampleBtn = document.createElement('button');
+  sampleBtn.textContent = '📋 샘플 데이터로 체험하기';
+  sampleBtn.className = 'mt-3 w-full text-center text-purple-600 hover:text-purple-800 text-sm underline underline-offset-2 transition';
+  sampleBtn.onclick = loadSampleData;
+  uploadSection.appendChild(sampleBtn);
+});
+
+function loadSampleData() {
+  const creatives = [
+    '여름_신상품_배너_A', '여름_신상품_배너_B', '겨울_코트_프로모션',
+    '블랙프라이데이_세일', '신규가입_할인쿠폰', '리타겟팅_카트이탈',
+    '브랜드_인지도_영상', '인플루언서_협업_포스트', '계절상품_기획전',
+    '로열티_프로그램_배너', '신제품_론칭_캠페인', '재구매_유도_메시지',
+    '카탈로그_동적광고', '키워드_검색_A', '키워드_검색_B',
+  ];
+  rawData = creatives.map(c => ({
+    Creative: c,
+    ROAS: +(Math.random() * 8 + 1).toFixed(2),
+    CTR: +(Math.random() * 0.05 + 0.005).toFixed(4),
+    Purchases: Math.floor(Math.random() * 500 + 20),
+    Cost: Math.floor(Math.random() * 2000000 + 200000),
+    Sales: Math.floor(Math.random() * 10000000 + 500000),
+    DPV: Math.floor(Math.random() * 5000 + 500),
+    ATC: Math.floor(Math.random() * 1000 + 50),
+    Impressions: Math.floor(Math.random() * 500000 + 50000),
+  }));
+  filteredData = [...rawData];
+  initDashboard();
+}
+</script>
+</body>
+</html>
